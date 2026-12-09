@@ -205,6 +205,41 @@ _SIDEBAR_ICONS = {
     "logout": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>',
 }
 
+_ADMIN_NAV_ITEMS = (
+    ("Admin Console", "admin_dashboard", "dashboard"),
+    ("Doctor Verification", "admin_doctor_verification", "profile"),
+    ("User Management", "admin_user_management", "patients"),
+    ("System Metrics", "admin_system_metrics", "reports"),
+    ("Audit Logs", "audit_logs", "history"),
+    ("Mastishka AI", "mastishka", "brain"),
+    ("Profile", "profile", "profile"),
+)
+_DOCTOR_NAV_ITEMS = (
+    ("Clinical Dashboard", "doctor_dashboard", "dashboard"),
+    ("My Patients", "doctor_patients", "patients"),
+    ("Add Patient", "doctor_add_patient", "add_patient"),
+    ("Scan Patient", "doctor_scan_patient", "scan"),
+    ("Reports", "doctor_reports", "reports"),
+    ("Training Hub", "training", "training"),
+    ("Mastishka AI", "mastishka", "brain"),
+    ("Profile", "profile", "profile"),
+)
+_PENDING_DOCTOR_NAV_ITEMS = (
+    ("Dashboard", "doctor_pending", "dashboard"),
+    ("Mastishka AI", "doctor_pending_mastishka", "brain"),
+    ("Profile", "doctor_pending_profile", "profile"),
+)
+_PATIENT_NAV_ITEMS = (
+    ("Dashboard", "dashboard", "dashboard"),
+    ("Upload MRI", "upload", "upload"),
+    ("Scan History", "history", "history"),
+    ("Reports", "patient_reports", "reports"),
+    ("My Doctors", "patient_doctors", "patients"),
+    ("Consultation", "consultation", "consultation"),
+    ("Mastishka AI", "mastishka", "brain"),
+    ("Profile", "profile", "profile"),
+)
+
 
 def _card_start():
     st.markdown('<div class="app-card">', unsafe_allow_html=True)
@@ -293,6 +328,18 @@ def _doctor_page_access() -> int | None:
     return current_user_id()
 
 
+def _workspace_navigation_items() -> tuple[tuple[str, str, str], ...]:
+    if is_admin():
+        return _ADMIN_NAV_ITEMS
+    if is_doctor():
+        if current_user_status() in ("active", "approved"):
+            return _DOCTOR_NAV_ITEMS
+        return _PENDING_DOCTOR_NAV_ITEMS
+    if is_patient() and current_user_status() == "active":
+        return _PATIENT_NAV_ITEMS
+    return ()
+
+
 def _render_workspace_nav_item(
     label: str,
     page_key: str,
@@ -331,17 +378,8 @@ def render_sidebar() -> None:
                 '<div class="doctor-sidebar-section-label">ADMIN WORKSPACE</div>',
                 unsafe_allow_html=True,
             )
-            admin_pages = {
-                "Admin Console": ("admin_dashboard", "dashboard"),
-                "Doctor Verification": ("admin_doctor_verification", "profile"),
-                "User Management": ("admin_user_management", "patients"),
-                "System Metrics": ("admin_system_metrics", "reports"),
-                "Audit Logs": ("audit_logs", "history"),
-                "Mastishka AI": ("mastishka", "brain"),
-                "Profile": ("profile", "profile"),
-            }
             st.session_state.setdefault("page", "admin_dashboard")
-            for label, (page_key, icon_name) in admin_pages.items():
+            for label, page_key, icon_name in _workspace_navigation_items():
                 _render_workspace_nav_item(
                     label, page_key, icon_name,
                     st.session_state["page"] == page_key, "admin",
@@ -375,30 +413,10 @@ def render_sidebar() -> None:
                 '<div class="doctor-sidebar-section-label">DOCTOR WORKSPACE</div>',
                 unsafe_allow_html=True,
             )
-            doctor_pages = {
-                "Clinical Dashboard": "doctor_dashboard",
-                "My Patients": "doctor_patients",
-                "Add Patient": "doctor_add_patient",
-                "Scan Patient": "doctor_scan_patient",
-                "Reports": "doctor_reports",
-                "Training Hub": "training",
-                "Mastishka AI": "mastishka",
-                "Profile": "profile",
-            }
-            icons = {
-                "Clinical Dashboard": "dashboard",
-                "My Patients": "patients",
-                "Add Patient": "add_patient",
-                "Scan Patient": "scan",
-                "Reports": "reports",
-                "Training Hub": "training",
-                "Mastishka AI": "brain",
-                "Profile": "profile",
-            }
             st.session_state.setdefault("page", "doctor_dashboard")
-            for label, page_key in doctor_pages.items():
+            for label, page_key, icon_name in _workspace_navigation_items():
                 active = st.session_state["page"] == page_key
-                _render_workspace_nav_item(label, page_key, icons[label], active, "doctor")
+                _render_workspace_nav_item(label, page_key, icon_name, active, "doctor")
             st.markdown(
                 f'<div class="doctor-sidebar-user"><span class="doctor-brand-mark">'
                 f'{html.escape(current_username()[:1].upper())}</span>'
@@ -425,12 +443,7 @@ def render_sidebar() -> None:
                 '<div class="doctor-sidebar-section-label">DOCTOR WORKSPACE</div>',
                 unsafe_allow_html=True,
             )
-            pending_pages = {
-                "Dashboard": ("doctor_pending", "dashboard"),
-                "Mastishka AI": ("doctor_pending_mastishka", "brain"),
-                "Profile": ("doctor_pending_profile", "profile"),
-            }
-            for label, (page_key, icon_name) in pending_pages.items():
+            for label, page_key, icon_name in _workspace_navigation_items():
                 _render_workspace_nav_item(
                     label, page_key, icon_name,
                     st.session_state.get("page") == page_key, "pending_doctor",
@@ -466,18 +479,8 @@ def render_sidebar() -> None:
                 '<div class="patient-sidebar-section-label">PATIENT WORKSPACE</div>',
                 unsafe_allow_html=True,
             )
-            patient_pages = {
-                "Dashboard": ("dashboard", "dashboard"),
-                "Upload MRI": ("upload", "upload"),
-                "Scan History": ("history", "history"),
-                "Reports": ("patient_reports", "reports"),
-                "My Doctors": ("patient_doctors", "patients"),
-                "Consultation": ("consultation", "consultation"),
-                "Mastishka AI": ("mastishka", "brain"),
-                "Profile": ("profile", "profile"),
-            }
             st.session_state.setdefault("page", "dashboard")
-            for label, (page_key, icon_name) in patient_pages.items():
+            for label, page_key, icon_name in _workspace_navigation_items():
                 active = st.session_state["page"] == page_key
                 _render_workspace_nav_item(label, page_key, icon_name, active, "patient")
             st.markdown(
@@ -577,6 +580,24 @@ def render_sidebar() -> None:
                 del st.query_params["auth"]
             st.session_state["page"] = "home"
             st.rerun()
+
+
+def render_workspace_menu() -> None:
+    """Render a main-page navigation menu that remains available when the sidebar is closed."""
+    nav_items = _workspace_navigation_items()
+    if not nav_items:
+        return
+
+    with st.popover("☰ Sections", help="Open or close workspace navigation"):
+        st.caption("Navigate to a section")
+        for label, page_key, _ in nav_items:
+            if st.button(
+                label,
+                key=f"workspace_menu_{page_key}",
+                use_container_width=True,
+            ):
+                st.session_state["page"] = page_key
+                st.rerun()
 
 
 @st.cache_data(show_spinner=False)
@@ -5332,6 +5353,10 @@ def main() -> None:
         inject_theme()
     if page not in {"home", "login", "register", "forgot_password", "accept_invitation"}:
         render_sidebar()
+    if is_logged_in() and page not in {
+        "home", "login", "register", "forgot_password", "accept_invitation"
+    }:
+        render_workspace_menu()
     if is_logged_in() and page not in {"home", "login", "register", "forgot_password", "accept_invitation", "mastishka", "doctor_pending_mastishka"}:
         _, ask_col = st.columns([0.78, 0.22])
         with ask_col:
