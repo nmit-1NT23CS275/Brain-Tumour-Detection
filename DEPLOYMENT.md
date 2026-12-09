@@ -29,6 +29,9 @@ preprocessing. The archive did not include validation metrics or
 `model_metadata.json`; the metadata records only the model name, source checkpoint
 date, and path. Verify the model on an appropriate held-out dataset before relying
 on its predictions. If the artifact is missing, MRI scan controls are disabled.
+The source checkpoint was saved on Windows, so its HDF5 weight-group paths were
+normalized for Linux before bundling. Keep this portable export; replacing it
+with the original checkpoint bytes will reintroduce a model-loading error.
 
 The app reads configuration from environment variables. Streamlit Community Cloud
 root-level secrets are also exposed as environment variables, so values such as
