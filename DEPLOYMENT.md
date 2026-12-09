@@ -23,12 +23,11 @@ streamlit run app.py
    is optional and is not included in the current `requirements.txt`.
 6. Confirm the bundled model artifact described below is present before enabling MRI predictions.
 
-The provided MobileNetV2 checkpoint is installed at
-`models/exports/best_model.keras`, with metadata selecting MobileNetV2 image
-preprocessing. The archive did not include validation metrics or
-`model_metadata.json`; the metadata records only the model name, source checkpoint
-date, and path. Verify the model on an appropriate held-out dataset before relying
-on its predictions. If the artifact is missing, MRI scan controls are disabled.
+The provided MobileNetV2 checkpoint is tracked at
+`models/exports/best_model.keras`, with `model_metadata.json` selecting the
+MobileNetV2 image preprocessing. The model archive did not include validation
+metrics; verify the model on an appropriate held-out dataset before relying on its
+predictions. If the artifact is missing, MRI scan controls are disabled.
 The source checkpoint was saved on Windows, so its HDF5 weight-group paths were
 normalized for Linux before bundling. Keep this portable export; replacing it
 with the original checkpoint bytes will reintroduce a model-loading error.
@@ -75,9 +74,9 @@ Vercel is not a supported deployment target for the current application because:
 - Streamlit requires a long-lived application server and WebSocket session model.
 - The project pins TensorFlow 2.15, while current Vercel Python runtimes target newer
   Python versions and serverless function bundle limits apply.
-- No trained `models/exports/best_model.keras` artifact is tracked in this repository.
-  The application cannot provide production inference until that artifact is supplied
-  through a suitable deployment volume or inference service.
+- The trained `models/exports/best_model.keras` artifact is tracked, but this does
+  not make the Streamlit app compatible with Vercel's serverless execution model.
+  Use a persistent Python host for inference.
 
 Deploy this project with Streamlit Community Cloud or a persistent Python host. A
 Vercel deployment requires a separate Flask/API migration and a separately hosted

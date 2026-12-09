@@ -152,11 +152,12 @@ Copy `.env.example` to `.env` to configure environment variables:
 |---|---|---|
 | `DEMO_MODE` | `false` | Set to `true` to render One-Click Demo Login buttons on the Sign In page. Keep `false` for production builds. |
 | `DEMO_PATIENT_EMAIL` | `patient.demo@example.com` | Email address for demo patient account. |
-| `DEMO_PATIENT_PASSWORD` | `Patient@123` | Password for demo patient account. |
+| `DEMO_PATIENT_PASSWORD` | `""` | Set a unique demo-only password outside source control. |
 | `DEMO_DOCTOR_EMAIL` | `doctor.demo@example.com` | Email address for demo doctor account. |
-| `DEMO_DOCTOR_PASSWORD` | `Doctor@123` | Password for demo doctor account. |
+| `DEMO_DOCTOR_PASSWORD` | `""` | Set a unique demo-only password outside source control. |
+| `DEMO_PENDING_DOCTOR_PASSWORD` | `""` | Optional pending-doctor demo password; keep it outside source control. |
 | `DEMO_ADMIN_EMAIL` | `admin.demo@example.com` | Email address for demo admin account. |
-| `DEMO_ADMIN_PASSWORD` | `Admin@123` | Password for demo admin account. |
+| `DEMO_ADMIN_PASSWORD` | `""` | Set a unique demo-only password outside source control. |
 | `APP_ENV` | `development` | Use `production` to disable development-mode OTP and invitation logging. |
 | `APP_BASE_URL` | `http://localhost:8501` | Public app URL used to construct patient invitation links. |
 | `SMTP_SERVER` | `smtp.gmail.com` | SMTP host for patient invitation email. |
