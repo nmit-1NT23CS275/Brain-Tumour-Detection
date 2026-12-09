@@ -50,6 +50,15 @@ MAX_DOC_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 DOC_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "doctor_documents"
 
 
+def _auth_session_secret() -> bytes:
+    secret = os.getenv("AUTH_SESSION_SECRET", "").strip()
+    if secret:
+        return secret.encode()
+    if os.getenv("APP_ENV", "development").lower() == "production":
+        raise RuntimeError("AUTH_SESSION_SECRET must be configured in production.")
+    return b"neuroscan-ai-development-session-secret"
+
+
 # ─── Document Upload Security Helpers ─────────────────────────────────────────
 def validate_document_file(file_obj, max_size_mb: int = 10) -> tuple[bool, str]:
     if file_obj is None:
@@ -451,7 +460,7 @@ def create_auth_token(user: dict) -> str:
     """Create a short-lived signed token used to restore a browser session."""
     issued_at = int(time.time())
     payload = f"{user['id']}:{issued_at}"
-    secret = os.getenv("AUTH_SESSION_SECRET", "neuroscan-ai-development-session-secret").encode()
+    secret = _auth_session_secret()
     signature = hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
     encoded = base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
     return f"{encoded}.{signature}"
@@ -466,7 +475,7 @@ def restore_session_from_token(token: str) -> bool:
         issued_at = int(issued_at_text)
         if time.time() - issued_at > AUTH_TOKEN_TTL or issued_at > time.time() + 60:
             return False
-        secret = os.getenv("AUTH_SESSION_SECRET", "neuroscan-ai-development-session-secret").encode()
+        secret = _auth_session_secret()
         expected = hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(signature, expected):
             return False

@@ -15,10 +15,37 @@ streamlit run app.py
 2. Ensure `requirements.txt` is committed.
 3. Ensure `runtime.txt` contains the supported Python major/minor version (`3.11`).
 4. Set the entrypoint to `app.py`.
-5. Upload or mount the trained model and required artifacts.
+5. Add application secrets in the app's Community Cloud settings, not in Git. For
+   production, keep `DEMO_MODE` set to `false`, set `APP_ENV` to `production`,
+   and provide a unique `AUTH_SESSION_SECRET`. Configure an OTP delivery provider
+   (`OTP_PROVIDER=email` with SMTP settings, or a separately installed/configured
+   SMS provider) if users need account verification or password recovery. Twilio
+   is optional and is not included in the current `requirements.txt`.
+6. Supply the trained model artifact described below before enabling MRI predictions.
 
 When `models/exports/best_model.keras` is missing, MRI scan controls are disabled.
 Do not enable scan predictions using an untrained fallback model.
+
+The app reads configuration from environment variables. Streamlit Community Cloud
+root-level secrets are also exposed as environment variables, so values such as
+`AUTH_SESSION_SECRET`, `APP_BASE_URL`, and SMTP credentials can be entered in its
+Secrets settings. Set `APP_BASE_URL` to the deployed app URL when using invitation
+links. Optional online AI reports and web search require their respective LLM and
+Tavily credentials. Never commit `.streamlit/secrets.toml` or real credentials.
+
+The application stores accounts, scans, and related records in a local SQLite file.
+Community Cloud's local filesystem is not durable storage; data can be lost when an
+app restarts or is redeployed. Do not use real patient records on this public demo.
+Use a persistent external database and an appropriate privacy/security review before
+handling sensitive information.
+
+The classifier loader specifically expects
+`models/exports/best_model.keras`. The local
+`models/checkpoints/MobileNetV2.keras` checkpoint is not a substitute and is not
+loaded by the app. Do not rename or copy it to the expected path unless it is
+verified to be the trained export intended for inference. If the correct model is
+larger than GitHub's 100 MB per-file limit, store it using an approved model-hosting
+approach rather than forcing it into ordinary Git.
 
 The `runtime.txt` pin is required because the application uses TensorFlow 2.15.0,
 which does not provide a Python 3.14 wheel. `setuptools<81` is retained as a
@@ -64,6 +91,8 @@ streamlit run app.py --server.port 8501 --server.address 0.0.0.0
 ## Production notes
 
 - Replace the simulated demo OTP flow in authentication/auth.py with an integration to a real SMS gateway provider (e.g. Twilio, MSG91, AWS SNS) before production deployment.
-- Back up `brain_tumour.db`.
+- `brain_tumour.db` is a local development database and is ignored by Git; do not
+  rely on it for durable Community Cloud storage.
 - Keep trained model files under `models/exports/`.
-- Store sensitive configuration in environment variables.
+- Store sensitive configuration in Community Cloud Secrets or environment variables,
+  never in committed files.

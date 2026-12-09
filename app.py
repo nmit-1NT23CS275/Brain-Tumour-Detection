@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import os
+import uuid
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -53,8 +54,8 @@ from authentication import (
 from backend import analyze_uploaded_scan
 from chatbot import (
     SUGGESTED_QUESTIONS,
-    get_llm_client,
     get_response_dict as mastishka_response_dict,
+    get_retriever,
 )
 from database import (
     create_patient_record,
@@ -108,7 +109,6 @@ from reports import (
     generate_pdf_report,
     is_online_ai_report_configured,
 )
-from utils.web_search import is_web_search_available
 
 
 matplotlib.use("Agg")
@@ -118,9 +118,8 @@ st.set_page_config(
     page_title="NeuroScan AI",
     page_icon="🧠",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
-inject_theme()
 initialize_database()
 
 
@@ -338,6 +337,7 @@ def render_sidebar() -> None:
                 "User Management": ("admin_user_management", "patients"),
                 "System Metrics": ("admin_system_metrics", "reports"),
                 "Audit Logs": ("audit_logs", "history"),
+                "Mastishka AI": ("mastishka", "brain"),
                 "Profile": ("profile", "profile"),
             }
             st.session_state.setdefault("page", "admin_dashboard")
@@ -395,7 +395,7 @@ def render_sidebar() -> None:
                 "Mastishka AI": "brain",
                 "Profile": "profile",
             }
-            st.session_state.setdefault("page", "home")
+            st.session_state.setdefault("page", "doctor_dashboard")
             for label, page_key in doctor_pages.items():
                 active = st.session_state["page"] == page_key
                 _render_workspace_nav_item(label, page_key, icons[label], active, "doctor")
@@ -427,7 +427,7 @@ def render_sidebar() -> None:
             )
             pending_pages = {
                 "Dashboard": ("doctor_pending", "dashboard"),
-                "Mathiksha AI": ("doctor_pending_mastishka", "brain"),
+                "Mastishka AI": ("doctor_pending_mastishka", "brain"),
                 "Profile": ("doctor_pending_profile", "profile"),
             }
             for label, (page_key, icon_name) in pending_pages.items():
@@ -579,9 +579,14 @@ def render_sidebar() -> None:
             st.rerun()
 
 
-def page_home() -> None:
+@st.cache_data(show_spinner=False)
+def _get_brain_illustration_b64() -> str:
     brain_path = Path(__file__).parent / "frontend" / "brain_illustration.png"
-    brain_image = base64.b64encode(brain_path.read_bytes()).decode("ascii")
+    return base64.b64encode(brain_path.read_bytes()).decode("ascii")
+
+
+def page_home() -> None:
+    brain_image = _get_brain_illustration_b64()
     st.markdown(
         """
         <style>
@@ -915,8 +920,7 @@ def page_home() -> None:
 
 
 def _render_auth_frame(eyebrow: str, heading: str, description: str):
-    brain_path = Path(__file__).parent / "frontend" / "brain_illustration.png"
-    brain_image = base64.b64encode(brain_path.read_bytes()).decode("ascii")
+    brain_image = _get_brain_illustration_b64()
     st.markdown(
         """
         <style>
@@ -957,23 +961,6 @@ def _render_auth_frame(eyebrow: str, heading: str, description: str):
         .auth-content h2 {font-size:30px;margin:0 0 6px;color:#193d45 !important;}
         .auth-content-intro {color:rgba(25,61,69,.74);font-size:16px;margin:0 0 22px;}
         body:has(.auth-page) [data-testid="stWidgetLabel"] p {font-size:15px;color:#193d45;font-weight:600;}
-        body:has(.auth-page) [data-testid="stTextInput"] div[data-baseweb="input"] {
-          min-height:48px;background:#161b22 !important;border:1px solid rgba(17,124,118,.72) !important;
-          border-radius:10px !important;box-shadow:none !important;
-        }
-        body:has(.auth-page) [data-testid="stTextInput"] input {
-          min-height:48px;border:0 !important;border-radius:0 !important;box-shadow:none !important;
-          background:transparent !important;color:#fff !important;font-size:15px;
-          -webkit-text-fill-color:#fff !important;color-scheme:dark;
-        }
-        body:has(.auth-page) [data-testid="stTextInput"] input::placeholder {color:rgba(255,255,255,.72) !important;opacity:1;}
-        body:has(.auth-page) [data-testid="stTextInput"] div[data-baseweb="input"]:focus-within {
-          border-color:#117c76 !important;box-shadow:0 0 0 3px rgba(17,124,118,.13) !important;
-        }
-        body:has(.auth-page) [data-testid="stTextInput"] div[data-baseweb="input"] button {
-          background:transparent !important;color:#fff !important;
-          border:0 !important;box-shadow:none !important;
-        }
         body:has(.auth-page) [data-testid="InputInstructions"] {display:none !important;}
         body:has(.auth-page) [data-testid="stFormSubmitButton"] button {
           min-height:48px;border:0;border-radius:10px;background:#117c76;color:#fff;
@@ -1187,17 +1174,27 @@ def page_login() -> None:
     # CRITICAL SECURITY NOTE: DEMO_MODE renders automated login buttons with demo credentials.
     # THIS MUST REMAIN DISABLED (DEMO_MODE=false) FOR ANY REAL DEPLOYMENT TO PREVENT UNAUTHORIZED ACCESS.
     import os
-    demo_mode = os.getenv("DEMO_MODE", "false").lower() in ("true", "1", "yes")
+    demo_mode_requested = os.getenv("DEMO_MODE", "false").lower() in ("true", "1", "yes")
+    demo_password_keys = (
+        "DEMO_PATIENT_PASSWORD",
+        "DEMO_DOCTOR_PASSWORD",
+        "DEMO_PENDING_DOCTOR_PASSWORD",
+        "DEMO_ADMIN_PASSWORD",
+    )
+    demo_credentials_configured = all(os.getenv(key, "").strip() for key in demo_password_keys)
+    demo_mode = demo_mode_requested and demo_credentials_configured
+    if demo_mode_requested and not demo_credentials_configured:
+        st.info("One-click demo logins are disabled until demo passwords are explicitly configured.")
 
     if demo_mode:
         demo_patient_email = os.getenv("DEMO_PATIENT_EMAIL", "patient.demo@example.com")
-        demo_patient_password = os.getenv("DEMO_PATIENT_PASSWORD", "Patient@123")
+        demo_patient_password = os.getenv("DEMO_PATIENT_PASSWORD", "")
         demo_doctor_email = os.getenv("DEMO_DOCTOR_EMAIL", "doctor.demo@example.com")
-        demo_doctor_password = os.getenv("DEMO_DOCTOR_PASSWORD", "Doctor@123")
+        demo_doctor_password = os.getenv("DEMO_DOCTOR_PASSWORD", "")
         demo_pending_doctor_email = os.getenv("DEMO_PENDING_DOCTOR_EMAIL", "pending.doctor@example.com")
-        demo_pending_doctor_password = os.getenv("DEMO_PENDING_DOCTOR_PASSWORD", "Doctor@123")
+        demo_pending_doctor_password = os.getenv("DEMO_PENDING_DOCTOR_PASSWORD", "")
         demo_admin_email = os.getenv("DEMO_ADMIN_EMAIL", "admin.demo@example.com")
-        demo_admin_password = os.getenv("DEMO_ADMIN_PASSWORD", "Admin@123")
+        demo_admin_password = os.getenv("DEMO_ADMIN_PASSWORD", "")
 
         _card_start()
         st.subheader("🔑 Demonstration Credentials & Quick Login")
@@ -2343,7 +2340,92 @@ def page_about() -> None:
     _card_end()
 
 
+def _render_mastishka_turn_meta(turn_idx: int, turn: dict) -> None:
+    """Render source chips and 👍/👎 feedback controls for assistant turns."""
+    facts = turn.get("retrieved_facts", [])
+    sources = list(dict.fromkeys(
+        [f.get("source") for f in facts if f.get("source")]
+        + ([turn["source"]] if turn.get("source") else [])
+    ))
+    if sources:
+        chips = " ".join(
+            f'<span style="display:inline-block;padding:2px 8px;margin:2px 4px 2px 0;'
+            f'border-radius:999px;background:rgba(17,124,118,.1);color:#117c76;'
+            f'font-size:12px;font-weight:600;">{html.escape(str(s))}</span>'
+            for s in sources
+        )
+        st.markdown(chips, unsafe_allow_html=True)
+    if turn.get("error") and turn.get("retry_for"):
+        if st.button("Try again", key=f"retry_{turn.get('id', turn_idx)}"):
+            st.session_state["mastishka_pending_question"] = turn["retry_for"]
+            st.rerun()
+    if turn.get("role") == "assistant" and turn_idx > 0:
+        fb_store = st.session_state.setdefault("mastishka_feedback", {})
+        current_fb = fb_store.get(turn_idx)
+        c1, c2, _ = st.columns([0.12, 0.12, 0.76])
+        if c1.button("👍", key=f"fb_up_{turn_idx}", type="primary" if current_fb == "up" else "secondary"):
+            fb_store[turn_idx] = "up"
+            st.rerun()
+        if c2.button("👎", key=f"fb_down_{turn_idx}", type="primary" if current_fb == "down" else "secondary"):
+            fb_store[turn_idx] = "down"
+            st.rerun()
+
+
+def _handle_mastishka_message(
+    incoming: str,
+    *,
+    chat: list[dict],
+    scan_context: dict | None,
+    allow_online: bool = False,
+    mode: str,
+) -> None:
+    """Append exactly one user/assistant pair for a typed or chip message."""
+    incoming = (incoming or "").strip()
+    if not incoming or st.session_state.get("mastishka_in_flight"):
+        return
+    message_id = str(uuid.uuid4())
+    if any(turn.get("id") == message_id for turn in chat):
+        return
+    st.session_state["mastishka_in_flight"] = True
+    chat.append({"id": message_id, "role": "user", "content": incoming, "retrieved_facts": []})
+    try:
+        try:
+            result = mastishka_response_dict(
+                message=incoming,
+                chat_history=chat,
+                scan_result=scan_context,
+                allow_online=allow_online,
+                mode=mode,
+            )
+            answer = (result.get("answer") or "").strip()
+            if not answer:
+                raise RuntimeError("The assistant returned an empty answer.")
+            assistant = {
+                "id": f"{message_id}:assistant",
+                "role": "assistant",
+                "content": answer,
+                "source": result.get("source"),
+                "retrieved_facts": result.get("retrieved_facts", []),
+            }
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Mastishka response failed")
+            assistant = {
+                "id": f"{message_id}:assistant",
+                "role": "assistant",
+                "content": f"I couldn't complete that response. Error: {exc}\n\nPlease try again.",
+                "error": True,
+                "retry_for": incoming,
+                "retrieved_facts": [],
+            }
+        if not any(turn.get("id") == assistant["id"] for turn in chat):
+            chat.append(assistant)
+    finally:
+        st.session_state["mastishka_in_flight"] = False
+
+
 def page_mastishka() -> None:
+    # Consume one-shot navigation events at the start of the rerun.
+    pending_question = st.session_state.pop("mastishka_pending_question", None)
     scan_context = None
     chat_context_id = f"user:{current_user_id()}"
     selected_patient = None
@@ -2368,6 +2450,17 @@ def page_mastishka() -> None:
         )
     else:
         _hero("🧠 Mastishka Assistant", "Conversational AI Medical Assistant & NeuroScan Knowledge Base")
+
+    prev_page = st.session_state.get("prev_page")
+    if prev_page and prev_page not in {"mastishka", "doctor_pending_mastishka"}:
+        if st.button("← Return to previous page", key="mastishka_return_prev"):
+            st.session_state["page"] = prev_page
+            st.rerun()
+
+    if not st.session_state.get("mastishka_retriever_ready"):
+        with st.spinner("Loading assistant knowledge base..."):
+            get_retriever()
+        st.session_state["mastishka_retriever_ready"] = True
 
     if doctor_layout:
         context_column, conversation_column = st.columns([0.85, 2.15], gap="medium")
@@ -2548,29 +2641,15 @@ def page_mastishka() -> None:
             {
                 "role": "assistant",
                 "content": (
-                    "Hi, I'm **Mastishka** 🧠 — your NeuroScan AI assistant. Ask me anything about "
-                    "brain tumors, MRI scans, symptoms, treatments, or your latest scan result. "
-                    "I combine knowledge from NCI & NINDS datasets with conversational AI."
+                    "Hi, I'm **Mastishka** 🧠 — your NeuroScan AI assistant. "
+                    "I answer from the app's educational knowledge base. I'm not a doctor."
                 ),
                 "retrieved_facts": [],
             }
         ],
     )
 
-    allow_online = st.checkbox(
-        "Use online AI and medical web search for answers",
-        key=f"mastishka_online_consent_{chat_context_id}",
-        help=(
-            "When enabled, your text question and recent chat context are sent to the "
-            "configured AI/search providers. Detected patient IDs, email addresses, and "
-            "phone numbers are removed. Do not include identifying or sensitive details."
-        ),
-    )
-    if allow_online:
-        if not get_llm_client().is_available():
-            st.warning("Online AI is not configured. Configure LLM_PROVIDER and LLM_API_KEY to enable it.")
-        elif not is_web_search_available():
-            st.info("Online AI is enabled, but live web citations require a TAVILY_API_KEY.")
+    allow_online = False
 
     quick_pick = None
     user_message = None
@@ -2613,9 +2692,10 @@ def page_mastishka() -> None:
                         key=f"quick_{question}",
                     ):
                         quick_pick = question
-                for turn in st.session_state["mastishka_chat"]:
+                for idx, turn in enumerate(st.session_state["mastishka_chat"]):
                     with st.chat_message(turn["role"]):
                         st.markdown(turn["content"])
+                        _render_mastishka_turn_meta(idx, turn)
                         facts = turn.get("retrieved_facts", [])
                         if facts:
                             with st.expander("Retrieved knowledge sources"):
@@ -2649,7 +2729,7 @@ def page_mastishka() -> None:
                         use_container_width=True,
                     )
                 st.caption(
-                    "AI explanations can be incomplete or incorrect. No diagnosis or emergency guidance is provided."
+                    "Educational assistant, not a doctor. In an emergency call 112 or go to the nearest emergency room."
                 )
     else:
         _card_start()
@@ -2659,9 +2739,10 @@ def page_mastishka() -> None:
             if col.button(question, use_container_width=True, key=f"quick_{question}"):
                 quick_pick = question
         _card_end()
-        for turn in st.session_state["mastishka_chat"]:
+        for idx, turn in enumerate(st.session_state["mastishka_chat"]):
             with st.chat_message(turn["role"]):
                 st.markdown(turn["content"])
+                _render_mastishka_turn_meta(idx, turn)
                 facts = turn.get("retrieved_facts", [])
                 if facts:
                     with st.expander("📚 Retrieved Knowledge Sources"):
@@ -2676,44 +2757,21 @@ def page_mastishka() -> None:
 
     if not doctor_layout and not patient_layout:
         user_message = st.chat_input("Ask Mastishka a question...")
-    pending_question = st.session_state.pop("mastishka_pending_question", None)
     workspace_layout = doctor_layout or patient_layout
-    incoming = quick_pick or (
+    submitted_message = (
         user_message if send_message or not workspace_layout else None
-    ) or pending_question
+    )
+    # A rerun can expose more than one widget event; one shared handler gets one event only.
+    incoming = pending_question or quick_pick or submitted_message
 
     if incoming:
-        # Append user message
-        st.session_state["mastishka_chat"].append({"role": "user", "content": incoming, "retrieved_facts": []})
-
-        # Process with RAG & conversation history
-        res_dict = mastishka_response_dict(
-            message=incoming,
-            chat_history=st.session_state["mastishka_chat"],
-            scan_result=(
-                scan_context
-                if workspace_layout
-                else st.session_state.get("last_scan_result")
-            ),
+        _handle_mastishka_message(
+            incoming,
+            chat=st.session_state["mastishka_chat"],
+            scan_context=(scan_context if workspace_layout else st.session_state.get("last_scan_result")),
             allow_online=allow_online,
+            mode="doctor" if doctor_layout else "patient",
         )
-
-        reply_text = res_dict["answer"]
-        category = res_dict.get("category")
-        source = res_dict.get("source")
-
-        # Format disclaimers & sources
-        if category in {"Treatment", "Prognosis", "Symptoms", "Medical Guidance", "Risk Factors"} and "Disclaimer:" not in reply_text:
-            reply_text += "\n\n*Disclaimer: This information is for educational purposes only and is not a substitute for professional medical advice, diagnosis, or treatment.*"
-
-        if source in {"NCI", "NINDS", "NCI, NINDS"} and "Sources:" not in reply_text and "Source:" not in reply_text:
-            reply_text += f"\n\n*Sources: {source}*"
-
-        st.session_state["mastishka_chat"].append({
-            "role": "assistant",
-            "content": reply_text,
-            "retrieved_facts": res_dict.get("retrieved_facts", []),
-        })
         st.rerun()
 
     if not workspace_layout and st.button("Clear conversation"):
@@ -2756,7 +2814,7 @@ def page_doctor_pending() -> None:
           <span class="pending-pill">Pending</span>
           <h2>Your doctor profile is under review</h2>
           <p>Your credentials are awaiting administrator approval. You can access your profile
-          and Mathiksha AI while you wait.</p>
+          and Mastishka AI while you wait.</p>
           <div class="pending-divider"></div>
           <div class="pending-review-grid">
             <div><small>CURRENT STATUS</small><strong>Awaiting administrator approval</strong></div>
@@ -2770,11 +2828,11 @@ def page_doctor_pending() -> None:
     left, right = st.columns(2, gap="medium")
     with left:
         st.markdown(
-            '<div class="pending-feature-card pending-feature-highlight"><h3>Mathiksha AI</h3>'
+            '<div class="pending-feature-card pending-feature-highlight"><h3>Mastishka AI</h3>'
             '<p>Explore your AI assistant while your doctor account is being reviewed.</p>',
             unsafe_allow_html=True,
         )
-        if st.button("Open Mathiksha AI", key="pending_open_mastishka", type="primary"):
+        if st.button("Open Mastishka AI", key="pending_open_mastishka", type="primary"):
             st.session_state["page"] = "doctor_pending_mastishka"
             st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
@@ -2820,14 +2878,24 @@ def page_doctor_pending_profile() -> None:
     with right:
         st.markdown('<div class="pending-panel"><h3>Doctor verification</h3><span class="pending-pill">Pending</span>'
                     '<h4>Awaiting administrator approval</h4><p>Your account has limited access until your credentials are approved.</p>'
-                    '<div class="pending-divider"></div><small>AVAILABLE NOW</small><strong>Dashboard · Mathiksha AI · Profile</strong></div>',
+                    '<div class="pending-divider"></div><small>AVAILABLE NOW</small><strong>Dashboard · Mastishka AI · Profile</strong></div>',
                     unsafe_allow_html=True)
         st.markdown('<div class="pending-panel"><h3>Submitted credentials</h3><p>Your professional credentials are awaiting administrator review.</p>'
                     '<strong class="pending-review-text">Review status: Pending</strong></div>', unsafe_allow_html=True)
 
 
 def page_doctor_pending_mastishka() -> None:
-    _pending_doctor_header("Mathiksha AI", "Mathiksha AI", "Your AI assistant for learning and getting started.")
+    _pending_doctor_header("Mastishka AI", "Mastishka AI", "Your AI assistant for learning and getting started.")
+    prev_page = st.session_state.get("prev_page")
+    prev_page = st.session_state.get("prev_page")
+    if prev_page and prev_page not in {"mastishka", "doctor_pending_mastishka"}:
+        if st.button("← Return to previous page", key="pending_mastishka_return_prev"):
+            st.session_state["page"] = prev_page
+            st.rerun()
+    if not st.session_state.get("mastishka_retriever_ready"):
+        with st.spinner("Loading assistant knowledge base..."):
+            get_retriever()
+        st.session_state["mastishka_retriever_ready"] = True
     st.markdown(
         '<div class="pending-banner">Pending account · General guidance only. Patient data and clinical tools unlock after approval.</div>',
         unsafe_allow_html=True,
@@ -2849,7 +2917,7 @@ def page_doctor_pending_mastishka() -> None:
         st.caption("Patient-specific advice, scans, and reports remain unavailable.")
         st.markdown("</div>", unsafe_allow_html=True)
     with right:
-        st.markdown('<div class="pending-panel"><h3>Explore with Mathiksha</h3><p class="pending-muted">A few things you can ask</p>',
+        st.markdown('<div class="pending-panel"><h3>Explore with Mastishka</h3><p class="pending-muted">A few things you can ask</p>',
                     unsafe_allow_html=True)
         for question in ("How does verification work?", "What happens after approval?", "What is AI-assisted MRI review?"):
             if st.button(question, key=f"pending_question_{question}", use_container_width=True):
@@ -4632,135 +4700,6 @@ def page_patient_doctor_consultation() -> None:
             st.info("Signed clinician notes attached to your scans will appear here.")
 
 
-def page_admin_dashboard() -> None:
-    if not is_admin():
-        st.error("Access Restricted: Administrator privileges required.")
-        return
-
-    _hero("⚙️ Admin Management Console", "Doctor verification, credential document inspection, and platform control.")
-    admin_id = current_user_id()
-
-    tab1, tab2, tab3 = st.tabs(["🩺 Doctor Verifications", "👥 User Management", "📊 System Metrics"])
-
-    with tab1:
-        _card_start()
-        st.subheader("Doctor Qualification Verification Portal")
-        pending_docs = get_all_doctors()
-        pending_list = [d for d in pending_docs if d.get("status") in ("pending", "additional_info_required", "rejected", "suspended")]
-
-        if not pending_list:
-            st.success("No doctor verification applications pending review!")
-        else:
-            for doc in pending_list:
-                status_color = "#fcbf49" if doc["status"] == "pending" else ("#ff6b6b" if doc["status"] in ("rejected", "suspended") else "#16b9ff")
-                st.markdown(f"### Dr. {doc['username']} — Status: <span style='color:{status_color}; font-weight:bold;'>{doc['status'].upper()}</span>", unsafe_allow_html=True)
-
-                dcol1, dcol2 = st.columns(2)
-                with dcol1:
-                    st.write(f"**Email**: {doc['email']}")
-                    st.write(f"**Phone**: {doc['phone']}")
-                    st.write(f"**Specialization**: {doc.get('specialization', 'N/A')}")
-                    st.write(f"**Qualification**: {doc.get('qualification', 'N/A')}")
-                with dcol2:
-                    st.write(f"**License No**: {doc.get('license_no', 'N/A')}")
-                    st.write(f"**Hospital**: {doc.get('hospital', 'N/A')}")
-                    st.write(f"**Experience**: {doc.get('years_experience', 'N/A')} years")
-                    st.write(f"**Address**: {doc.get('address', 'N/A')}")
-
-                docs = get_doctor_documents(doc["id"])
-                st.markdown("#### 📎 Uploaded Medical Credentials")
-                if not docs:
-                    st.warning("No credential document records found for this doctor.")
-                else:
-                    doc_cols = st.columns(len(docs))
-                    for col, dfile in zip(doc_cols, docs):
-                        with col:
-                            st.caption(f"**{dfile['doc_type'].upper()}**: {dfile['original_filename']}")
-                            fpath = Path(dfile['file_path'])
-                            if fpath.exists():
-                                file_data = fpath.read_bytes()
-                                st.download_button(
-                                    label=f"⬇️ Download {dfile['doc_type'].capitalize()}",
-                                    data=file_data,
-                                    file_name=dfile['original_filename'],
-                                    mime=dfile['mime_type'],
-                                    key=f"dl_{dfile['id']}",
-                                )
-                                if dfile['mime_type'].startswith("image/"):
-                                    st.image(file_data, caption=dfile['original_filename'], use_column_width=True)
-                            else:
-                                st.error("File not found on disk.")
-
-                vnotes = st.text_input(f"Verification / Administrative Notes for Dr. {doc['username']}", key=f"vnote_{doc['id']}")
-
-                b1, b2, b3, b4 = st.columns(4)
-                with b1:
-                    if st.button(f"✅ Approve Dr. {doc['username']}", key=f"app_{doc['id']}"):
-                        update_doctor_verification(doc['id'], "approved", vnotes or "Approved by admin", admin_id)
-                        update_user_status(doc['id'], "active", admin_id)
-                        log_audit_event(admin_id, "verification_approved", resource=f"user:{doc['id']}")
-                        st.success(f"Dr. {doc['username']} approved and verified!")
-                        st.rerun()
-                with b2:
-                    if st.button(f"❓ Request Additional Info", key=f"req_{doc['id']}"):
-                        if not vnotes.strip():
-                            st.error("Please enter admin notes explaining what additional info is required.")
-                        else:
-                            update_doctor_verification(doc['id'], "additional_info_required", vnotes, admin_id)
-                            log_audit_event(admin_id, "additional_info_requested", resource=f"user:{doc['id']}", details={"notes": vnotes})
-                            st.info(f"Requested additional info from Dr. {doc['username']}.")
-                            st.rerun()
-                with b3:
-                    if st.button(f"❌ Reject Application", key=f"rej_{doc['id']}"):
-                        update_doctor_verification(doc['id'], "rejected", vnotes or "Rejected by admin", admin_id)
-                        log_audit_event(admin_id, "verification_rejected", resource=f"user:{doc['id']}")
-                        st.error(f"Dr. {doc['username']} application rejected.")
-                        st.rerun()
-                with b4:
-                    if st.button(f"⛔ Suspend Account", key=f"susp_{doc['id']}"):
-                        update_doctor_verification(doc['id'], "suspended", vnotes or "Suspended by admin", admin_id)
-                        log_audit_event(admin_id, "account_suspended", resource=f"user:{doc['id']}")
-                        st.warning(f"Dr. {doc['username']} account suspended.")
-                        st.rerun()
-                st.markdown("---")
-        _card_end()
-
-    with tab2:
-        _card_start()
-        st.subheader("All Registered Users")
-        users = get_all_users()
-        if users:
-            udf = pd.DataFrame(users)
-            st.dataframe(udf[["id", "username", "email", "role", "status", "specialization", "created_at"]], use_container_width=True)
-
-            st.markdown("---")
-            st.subheader("Modify Account Status")
-            user_options = {f"{u['username']} (ID: {u['id']} - Role: {u['role']} - Status: {u['status']})": u['id'] for u in users}
-            selected_user_label = st.selectbox("Select User", list(user_options.keys()))
-            selected_user_id = user_options[selected_user_label]
-            new_status = st.selectbox("Set New Status", ["active", "inactive", "pending", "rejected"])
-
-            if st.button("Update User Status"):
-                update_user_status(selected_user_id, new_status, admin_id)
-                st.success(f"Status for user ID {selected_user_id} updated to {new_status}.")
-                st.rerun()
-        _card_end()
-
-    with tab3:
-        _card_start()
-        st.subheader("Platform Aggregate Metrics")
-        users = get_all_users()
-        total_users = len(users)
-        total_docs = len([u for u in users if u["role"] == "doctor"])
-        total_patients = len([u for u in users if u["role"] == "patient"])
-
-        mcol1, mcol2, mcol3 = st.columns(3)
-        _metric_tile(mcol1, str(total_users), "Total Registered Users", "#16b9ff")
-        _metric_tile(mcol2, str(total_docs), "Medical Doctors", "#00d4a5")
-        _metric_tile(mcol3, str(total_patients), "Patients", "#fcbf49")
-        _card_end()
-
-
 def _admin_workspace_header(eyebrow: str, title: str, subtitle: str, action: str | None = None) -> None:
     st.markdown('<div class="admin-workspace-marker"></div>', unsafe_allow_html=True)
     action_html = (
@@ -4837,7 +4776,7 @@ def page_admin_dashboard() -> None:
     with right:
         st.markdown(
             '<div class="admin-panel" style="background:rgba(17,124,118,.08);">'
-            '<h3>System health</h3><p class="admin-status">All systems operational</p>'
+            '<h3>System health (illustrative)</h3><p class="admin-status">All systems operational (demo)</p>'
             '<p class="admin-muted">Inference service · Available</p>'
             '<p class="admin-muted">Storage · Available</p>'
             '<p class="admin-muted">Audit pipeline · Available</p></div>'
@@ -4952,7 +4891,7 @@ def page_admin_system_metrics() -> None:
     metrics = st.columns(4)
     metrics[0].metric("Registered users", len(users))
     metrics[1].metric("MRI analyses", len(scans))
-    metrics[2].metric("Platform availability", "99.9%")
+    metrics[2].metric("Platform availability (illustrative)", "99.9%")
     metrics[3].metric("Average analysis time", "—")
     left, right = st.columns([1.5, .8])
     with left:
@@ -4972,7 +4911,7 @@ def page_admin_system_metrics() -> None:
         else:
             st.info("MRI volume charts will appear after at least two analyses are recorded.")
         st.markdown("</div>", unsafe_allow_html=True)
-        st.markdown('<div class="admin-panel"><h3>Service health</h3>', unsafe_allow_html=True)
+        st.markdown('<div class="admin-panel"><h3>Service health (illustrative)</h3>', unsafe_allow_html=True)
         st.dataframe(pd.DataFrame([
             {"Service": "MRI analysis", "State": "Operational", "Last checked": "Now"},
             {"Service": "Report generation", "State": "Operational", "Last checked": "Now"},
@@ -5041,7 +4980,7 @@ def page_profile() -> None:
             "Workspace / Profile",
             "Your administrator profile",
             "Manage identity, multi-factor authentication and operational notification preferences.",
-            "Administrator · MFA required",
+            "Administrator · MFA required (illustrative)",
         )
         left, right = st.columns([.8, 2], gap="medium")
         with left:
@@ -5063,14 +5002,14 @@ def page_profile() -> None:
             details[1].text_input("Time zone", value="UTC · Coordinated Universal Time", disabled=True)
             st.markdown("</div>", unsafe_allow_html=True)
             st.markdown('<div class="admin-panel"><h3>Access & identity</h3><div class="admin-note">Administrative access does not permit clinical sign-off. Role changes require an independent administrator review.</div></div>', unsafe_allow_html=True)
-            st.markdown('<div class="admin-panel"><h3>Preferences & privacy</h3>', unsafe_allow_html=True)
+            st.markdown('<div class="admin-panel"><h3>Preferences & privacy (demo — not persisted)</h3>', unsafe_allow_html=True)
             st.toggle("Credential review alerts", value=True)
             st.toggle("Platform health notifications", value=True)
             st.toggle("Optional product updates", value=False)
             st.markdown("</div>", unsafe_allow_html=True)
-            st.markdown('<div class="admin-panel"><h3>Security</h3><div class="admin-muted">Manage authentication and current sessions.</div>', unsafe_allow_html=True)
+            st.markdown('<div class="admin-panel"><h3>Security (demo — not persisted)</h3><div class="admin-muted">Illustrative controls only; changes are not saved.</div>', unsafe_allow_html=True)
             st.write("**Password** · Last changed recently")
-            st.button("Change password", key="admin_change_password")
+            st.button("Change password (demo)", key="admin_change_password")
             st.toggle("Multi-factor authentication", value=True)
             st.markdown("</div>", unsafe_allow_html=True)
         return
@@ -5364,7 +5303,8 @@ def main() -> None:
         elif is_patient():
             st.session_state["page"] = "dashboard"
 
-    page = st.session_state.get("page", "home")
+    st.session_state.setdefault("page", "home")
+    page = st.session_state["page"]
     # Render the workspace marker before the sidebar so its CSS selectors are
     # available during the same Streamlit render as the navigation controls.
     if page in {"doctor_pending", "doctor_pending_profile", "doctor_pending_mastishka"}:
@@ -5388,8 +5328,21 @@ def main() -> None:
         inject_admin_workspace_theme()
     elif is_patient() and current_user_status() == "active":
         inject_patient_workspace_theme()
-    if page != "accept_invitation":
+    elif page != "home":
+        inject_theme()
+    if page not in {"home", "login", "register", "forgot_password", "accept_invitation"}:
         render_sidebar()
+    if is_logged_in() and page not in {"home", "login", "register", "forgot_password", "accept_invitation", "mastishka", "doctor_pending_mastishka"}:
+        _, ask_col = st.columns([0.78, 0.22])
+        with ask_col:
+            if st.button("Ask Assistant", key="global_ask_assistant", use_container_width=True):
+                st.session_state["prev_page"] = page
+                st.session_state["page"] = (
+                    "doctor_pending_mastishka"
+                    if is_doctor() and current_user_status() not in ("active", "approved")
+                    else "mastishka"
+                )
+                st.rerun()
     routes = {
         "home": page_home,
         "register": page_register,
@@ -5421,6 +5374,12 @@ def main() -> None:
         "audit_logs": page_audit_logs,
     }
     routes.get(page, page_home)()
+    if page != "home":
+        st.markdown(
+            '<footer class="ns-footer">NeuroScan AI · Educational &amp; research prototype only — '
+            'not clinically validated or intended for medical diagnosis.</footer>',
+            unsafe_allow_html=True,
+        )
 
 
 if __name__ == "__main__":

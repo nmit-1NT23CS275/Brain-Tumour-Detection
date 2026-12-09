@@ -210,10 +210,25 @@ __marimo__/
 # Sensitive & oversized files
 *.db
 brain_tumour.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-shm
+*.db-wal
 logs/
-models/exports/
+models/exports/*
+!models/exports/best_model.keras
+!models/exports/class_names.json
+!models/exports/model_metadata.json
 data/raw/
 data/splits/
 uploads/
 *.diff
+
+# Local medical images, backups, and deployment secrets
+test_images/
+backup_before_train/
+_old_ui_backup/
+data/artifacts/quarantine_leaked_test_images/
+.streamlit/secrets.toml
 
