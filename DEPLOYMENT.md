@@ -21,10 +21,14 @@ streamlit run app.py
    (`OTP_PROVIDER=email` with SMTP settings, or a separately installed/configured
    SMS provider) if users need account verification or password recovery. Twilio
    is optional and is not included in the current `requirements.txt`.
-6. Supply the trained model artifact described below before enabling MRI predictions.
+6. Confirm the bundled model artifact described below is present before enabling MRI predictions.
 
-When `models/exports/best_model.keras` is missing, MRI scan controls are disabled.
-Do not enable scan predictions using an untrained fallback model.
+The provided MobileNetV2 checkpoint is installed at
+`models/exports/best_model.keras`, with metadata selecting MobileNetV2 image
+preprocessing. The archive did not include validation metrics or
+`model_metadata.json`; the metadata records only the model name, source checkpoint
+date, and path. Verify the model on an appropriate held-out dataset before relying
+on its predictions. If the artifact is missing, MRI scan controls are disabled.
 
 The app reads configuration from environment variables. Streamlit Community Cloud
 root-level secrets are also exposed as environment variables, so values such as
@@ -40,12 +44,14 @@ Use a persistent external database and an appropriate privacy/security review be
 handling sensitive information.
 
 The classifier loader specifically expects
-`models/exports/best_model.keras`. The local
-`models/checkpoints/MobileNetV2.keras` checkpoint is not a substitute and is not
-loaded by the app. Do not rename or copy it to the expected path unless it is
-verified to be the trained export intended for inference. If the correct model is
-larger than GitHub's 100 MB per-file limit, store it using an approved model-hosting
-approach rather than forcing it into ordinary Git.
+`models/exports/best_model.keras`; this deployment uses the supplied
+`MobileNetV2.keras` checkpoint under that path. It is a complete serialized
+MobileNetV2 model with the expected input shape and four output classes, but it
+was not verified as the training pipeline's highest-scoring model across all
+backbones. Do not present its predictions as clinically validated. If a
+subsequently verified model is larger than GitHub's 100 MB per-file limit, store
+it using an approved model-hosting approach rather than forcing it into ordinary
+Git.
 
 The `runtime.txt` pin is required because the application uses TensorFlow 2.15.0,
 which does not provide a Python 3.14 wheel. `setuptools<81` is retained as a

@@ -1,0 +1,5 @@
+{
+  "model_name": "MobileNetV2",
+  "model_version": "checkpoint-2026-12-08",
+  "model_path": "models/exports/best_model.keras"
+}
